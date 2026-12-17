@@ -1,5 +1,7 @@
 import os
 
+from sqlalchemy.pool import NullPool
+
 
 def _database_url(name: str = "DATABASE_URL") -> str:
     url = os.environ.get(name, "").strip()
@@ -25,7 +27,11 @@ class Config:
     # so they use DATABASE_URL_UNPOOLED when it is set (see migrations/env.py).
     MIGRATIONS_DATABASE_URI = _database_url("DATABASE_URL_UNPOOLED") if os.environ.get("DATABASE_URL_UNPOOLED") else None
     # Free Postgres tiers (Neon) suspend idle connections, so check them before use.
-    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True, "pool_recycle": 280}
+    # On Vercel each function instance is short-lived and Neon's pooler (PgBouncer) already pools,
+    # so hold no connections between requests there.
+    SQLALCHEMY_ENGINE_OPTIONS = (
+        {"poolclass": NullPool} if os.environ.get("VERCEL") else {"pool_pre_ping": True, "pool_recycle": 280}
+    )
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = _flag("SESSION_COOKIE_SECURE", PRODUCTION)

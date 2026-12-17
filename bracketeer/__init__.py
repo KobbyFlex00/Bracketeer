@@ -23,7 +23,7 @@ def create_app(config_overrides: dict | None = None) -> Flask:
     if not app.config["SECRET_KEY"]:
         raise RuntimeError("SECRET_KEY must be set when BRACKETEER_ENV=production")
 
-    # Render terminates TLS at its proxy; trust its forwarded headers.
+    # The host (Vercel) terminates TLS at its proxy; trust its forwarded headers.
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     db.init_app(app)
