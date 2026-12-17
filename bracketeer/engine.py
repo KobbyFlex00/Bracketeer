@@ -74,7 +74,18 @@ def _knockout_pairs(t, active_ids, ranked_ids):
     return knockout.next_round_pairs(winners)
 
 
+def _lock_for_pairing(t: Tournament) -> None:
+    """Hold the tournament's row until this request commits, then re-read its games.
+
+    Two "pair next round" requests at once (two TDs, a double click, two serverless instances) would otherwise
+    both read the same last round and both save the next one. On Postgres the second request waits here for the
+    first to commit, then sees its round. SQLite ignores FOR UPDATE but only ever has one writer at a time."""
+    db.session.execute(db.select(Tournament.id).where(Tournament.id == t.id).with_for_update())
+    db.session.expire(t, ["games", "participants"])
+
+
 def generate_round(t: Tournament, system: str) -> int:
+    _lock_for_pairing(t)
     rules = t.rules
     if system not in rules.pairing_systems:
         raise PairingError(f"{system!r} is not a pairing system for {rules.name}.")
@@ -136,6 +147,7 @@ def generate_round(t: Tournament, system: str) -> int:
 
 
 def delete_round(t: Tournament, round_num: int):
+    _lock_for_pairing(t)  # a second delete of the same round then finds nothing to delete
     for g in t.games_in_round(round_num):
         db.session.delete(g)
     db.session.commit()
