@@ -75,12 +75,12 @@ def _knockout_pairs(t, active_ids, ranked_ids):
 
 
 def _lock_for_pairing(t: Tournament) -> None:
-    """Hold the tournament's row until this request commits, then re-read its games.
+    """Hold the tournament's row until this request commits, then re-read it and its games.
 
     Two "pair next round" requests at once (two TDs, a double click, two serverless instances) would otherwise
     both read the same last round and both save the next one. On Postgres the second request waits here for the
     first to commit, then sees its round. SQLite ignores FOR UPDATE but only ever has one writer at a time."""
-    db.session.execute(db.select(Tournament.id).where(Tournament.id == t.id).with_for_update())
+    db.session.refresh(t, with_for_update=True)  # locks the row and reloads its settings and format
     db.session.expire(t, ["games", "participants"])
 
 

@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-from bracketeer import create_app
+from bracketeer import create_app, onchain
 from bracketeer.engine import PairingError, generate_round
 from bracketeer.extensions import db
 from bracketeer.models import Game, Participant, Tournament
@@ -65,3 +65,17 @@ def test_two_simultaneous_pairings_save_one_round(pg):
     with app.app_context():
         games = db.session.scalars(db.select(Game).where(Game.tournament_id == tid)).all()
         assert sorted((g.round, g.board) for g in games) == [(1, 1), (1, 2)]
+
+
+def test_shared_cache_write_leaves_the_requests_own_work_uncommitted(pg):
+    # The verify cache is written on its own connection: it must not commit what the request has pending.
+    app, tid = pg
+    with app.app_context():
+        t = db.session.get(Tournament, tid)
+        t.name = "Not saved"
+        db.session.flush()
+        onchain._forget("race-key")  # a shared-cache write
+        db.session.rollback()
+        db.session.remove()
+        assert db.session.get(Tournament, tid).name == "Race"
+        db.session.remove()

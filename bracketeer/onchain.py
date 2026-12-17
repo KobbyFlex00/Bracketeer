@@ -272,22 +272,32 @@ def _cache():
 def _forget(key):
     """Drop the cached onchain read for this key, here and in the shared table, so the next verify re-reads."""
     _cache().pop((network(), _cfg("STELLAR_CONTRACT_ID"), key), None)
-    _shared(lambda: ChainRead.query.filter_by(network=network(), contract_id=_cfg("STELLAR_CONTRACT_ID"),
-                                              chain_key=key).delete(), write=True)
+    rows = ChainRead.__table__
+    _shared_write(lambda conn: conn.execute(rows.delete().where(
+        rows.c.network == network(), rows.c.contract_id == _cfg("STELLAR_CONTRACT_ID"), rows.c.chain_key == key)))
 
 
-def _shared(fn, write=False):
+def _shared_read(fn):
     """Run a chain_reads query in a savepoint. The shared cache is an optimisation: if it fails (for example the
     table isn't migrated yet) verify carries on with the per-process cache instead of failing the page."""
     try:
         with db.session.begin_nested():
-            out = fn()
-        if write:
-            db.session.commit()
-        return out
+            return fn()
     except SQLAlchemyError as e:
         current_app.logger.warning("Shared onchain cache unavailable, using per-process cache only: %s", e)
         return None
+
+
+def _shared_write(fn):
+    """Write chain_reads on a connection of its own and commit it there, so a cache write never commits (or rolls
+    back) whatever the calling request has pending in its session."""
+    try:
+        with db.engine.begin() as conn:
+            fn(conn)
+    except IntegrityError:
+        pass  # another instance saved the same read at the same moment; theirs is as good as ours
+    except SQLAlchemyError as e:
+        current_app.logger.warning("Shared onchain cache unavailable, using per-process cache only: %s", e)
 
 
 def _usable(record, newest_local: int) -> bool:
@@ -311,7 +321,7 @@ def verify(t: Tournament, max_age: float = VERIFY_CACHE_SECONDS) -> dict:
     if hit and time.monotonic() - hit[0] < max_age and _usable(hit[1], newest_local):
         record, found = hit[1], True
     if not found:
-        row = _shared(lambda: ChainRead.query.filter_by(network=cache_key[0], contract_id=cache_key[1],
+        row = _shared_read(lambda: ChainRead.query.filter_by(network=cache_key[0], contract_id=cache_key[1],
                                                         chain_key=key).first())
         if row is not None:
             age = (datetime.now(UTC) - _aware(row.read_at)).total_seconds()
@@ -321,7 +331,7 @@ def verify(t: Tournament, max_age: float = VERIFY_CACHE_SECONDS) -> dict:
     if not found:
         record = get_chain().latest(key)
         _cache()[cache_key] = (time.monotonic(), record)
-        _shared(lambda: _save_read(cache_key, record), write=True)
+        _shared_write(lambda conn: _save_read(conn, cache_key, record))
     return {"local": digest, "onchain": record, "match": bool(record) and record["hash"] == digest}
 
 
@@ -329,15 +339,12 @@ def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)  # SQLite hands back naive datetimes
 
 
-def _save_read(cache_key, record):
+def _save_read(conn, cache_key, record):
     net, contract, key = cache_key
-    row = ChainRead.query.filter_by(network=net, contract_id=contract, chain_key=key).first()
-    if row is None:
-        db.session.add(ChainRead(network=net, contract_id=contract, chain_key=key, record=record,
-                                 read_at=datetime.now(UTC)))
-    else:
-        row.record, row.read_at = record, datetime.now(UTC)
-    db.session.flush()  # inside the savepoint: a concurrent insert of the same key fails here, not at commit
+    rows, now = ChainRead.__table__, datetime.now(UTC)
+    match = (rows.c.network == net, rows.c.contract_id == contract, rows.c.chain_key == key)
+    if conn.execute(rows.update().where(*match).values(record=record, read_at=now)).rowcount == 0:
+        conn.execute(rows.insert().values(network=net, contract_id=contract, chain_key=key, record=record, read_at=now))
 
 
 def extend_all() -> int:
