@@ -1,7 +1,7 @@
 import pytest
 
 from bracketeer.engine import PairingError, champion, generate_round, knockout_rounds
-from bracketeer.models import DRAW, P1, P2, PENDING, Game
+from bracketeer.models import DRAW, P1, P2, PENDING, Game, Tournament
 
 
 def _game(t, rnd, a, b):
@@ -179,3 +179,15 @@ def test_pairing_rereads_rounds_saved_by_another_request(db, make_tournament):
     with pytest.raises(PairingError, match="round 1"):
         generate_round(t, "swiss")
     assert db.session.scalar(db.select(db.func.count()).select_from(Game).where(Game.tournament_id == t.id)) == 2
+
+
+def test_pairing_rereads_settings_saved_by_another_request(db, make_tournament):
+    # The bye spread was changed and saved by another request after this one loaded the tournament: the bye in
+    # the round being paired must get the new value, not the one this request loaded.
+    t = make_tournament("scrabble", names=("A", "B", "C"), bye_spread=50)
+    assert t.setting("bye_spread") == 50  # loaded
+    db.session.execute(db.update(Tournament).where(Tournament.id == t.id).values(settings={"bye_spread": 75}),
+                       execution_options={"synchronize_session": False})
+    generate_round(t, "swiss")
+    bye = db.session.scalar(db.select(Game).where(Game.tournament_id == t.id, Game.p2_id.is_(None)))
+    assert bye.spread == 75
