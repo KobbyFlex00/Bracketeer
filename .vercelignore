@@ -1,0 +1,7 @@
+legacy_data
+contracts
+tests
+instance
+.env
+.env.local
+render.yaml

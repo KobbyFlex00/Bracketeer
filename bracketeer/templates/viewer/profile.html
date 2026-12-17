@@ -1,5 +1,5 @@
-{% extends "public/_tournament.html" %}
-{% from "public/_name.html" import pname %}
+{% extends "viewer/_tournament.html" %}
+{% from "viewer/_name.html" import pname %}
 {% block page %}
 <div class="card" style="margin-bottom:1rem">
   <h2>{{ p.name }}{% if not p.active %} <span class="badge">withdrawn</span>{% endif %}</h2>

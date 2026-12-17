@@ -42,7 +42,7 @@ def home():
         ts = Tournament.query.filter_by(sport=key).order_by(Tournament.created_at.desc()).all()
         groups[key] = ts
     live = [t for ts in groups.values() for t in ts if t.status == "live"]
-    return render_template("public/home.html", groups=groups, live=live)
+    return render_template("viewer/home.html", groups=groups, live=live)
 
 
 @bp.route("/<any(scrabble, chess, football):sport>")
@@ -51,7 +51,7 @@ def sport(sport):
     sections = [(s, [t for t in ts if t.status == s]) for s in ("live", "upcoming", "finished")]
     records = sport_records(sport)
     club_list = clubs(sport, records) if SPORTS[sport].has_clubs else []
-    return render_template("public/sport.html", sport=SPORTS[sport], sections=sections, top=records[:10], clubs=club_list)
+    return render_template("viewer/sport.html", sport=SPORTS[sport], sections=sections, top=records[:10], clubs=club_list)
 
 
 @bp.route("/<any(scrabble, chess, football):sport>/rankings")
@@ -62,7 +62,7 @@ def rankings(sport):
     club = next((c for c in club_list if c.key == club_key(request.args.get("club"))), None)
     if club is not None:
         records = in_club(records, club.key)
-    return render_template("public/rankings.html", sport=rules, records=records, clubs=club_list, club=club,
+    return render_template("viewer/rankings.html", sport=rules, records=records, clubs=club_list, club=club,
                            leaders=leaders(rules, records), h2h=head_to_head(club_list))
 
 
@@ -73,7 +73,7 @@ def player(sport, pid):
         abort(404)
     rec, records = player_record(pl)
     history = career_ratings(sport).history.get(pl.id, []) if SPORTS[sport].has_ratings else []
-    return render_template("public/player.html", sport=SPORTS[sport], pl=pl, rec=rec, total=len(records),
+    return render_template("viewer/player.html", sport=SPORTS[sport], pl=pl, rec=rec, total=len(records),
                            chart=_rating_chart(history))
 
 
@@ -109,14 +109,14 @@ def standings(slug):
     t = _by_slug(slug)
     if t.sport == "football" and t.format == "knockout":
         return bracket(slug)
-    return render_template("public/standings.html", **_ctx(t, "standings", rows=t.rules.standings(t)))
+    return render_template("viewer/standings.html", **_ctx(t, "standings", rows=t.rules.standings(t)))
 
 
 @bp.route("/t/<slug>/pairings")
 def pairings(slug):
     t = _by_slug(slug)
     rnd = _round_arg(t)
-    return render_template("public/pairings.html", **_ctx(t, "pairings", rnd=rnd, games=t.games_in_round(rnd)))
+    return render_template("viewer/pairings.html", **_ctx(t, "pairings", rnd=rnd, games=t.games_in_round(rnd)))
 
 
 @bp.route("/t/<slug>/scorecards")
@@ -124,7 +124,7 @@ def scorecards(slug):
     t = _by_slug(slug)
     rnd = _round_arg(t)
     games = [g for g in t.games_in_round(rnd) if g.p2_id is not None]
-    return render_template("public/scorecards.html", **_ctx(t, "pairings", rnd=rnd, games=games))
+    return render_template("viewer/scorecards.html", **_ctx(t, "pairings", rnd=rnd, games=games))
 
 
 @bp.route("/t/<slug>/crosstable")
@@ -142,7 +142,7 @@ def crosstable(slug):
                 opp = g.p2_id if g.p1_id == r.p.id else g.p1_id
                 cells[g.round] = {"game": g, "opp_rank": rank.get(opp), "outcome": t.rules.outcome_for(g, r.p.id)}
         grid.append((r, cells))
-    return render_template("public/crosstable.html", **_ctx(t, "crosstable", grid=grid, rounds=range(1, t.max_round + 1)))
+    return render_template("viewer/crosstable.html", **_ctx(t, "crosstable", grid=grid, rounds=range(1, t.max_round + 1)))
 
 
 @bp.route("/t/<slug>/teams")
@@ -159,7 +159,7 @@ def teams(slug):
         c["spread"] += r.stats.get("spread", 0)
         c["losses"] += r.stats.get("losses", r.stats.get("played", 0) - r.stats.get(main_key, 0))
     rows = sorted(clubs.values(), key=lambda c: (c["points"], c["spread"], -c["losses"]), reverse=True)
-    return render_template("public/teams.html", **_ctx(t, "teams", clubs=rows))
+    return render_template("viewer/teams.html", **_ctx(t, "teams", clubs=rows))
 
 
 @bp.route("/t/<slug>/bracket")
@@ -167,7 +167,7 @@ def bracket(slug):
     t = _by_slug(slug)
     if not t.rules.has_bracket:
         abort(404)
-    return render_template("public/bracket.html", **_ctx(t, "bracket", rounds=knockout_rounds(t), champion=champion(t)))
+    return render_template("viewer/bracket.html", **_ctx(t, "bracket", rounds=knockout_rounds(t), champion=champion(t)))
 
 
 @bp.route("/t/<slug>/p/<int:pid>")
@@ -179,7 +179,7 @@ def profile(slug, pid):
     rows = t.rules.standings(t)
     row = next((r for r in rows if r.p.id == p.id), None)
     games = [g for g in t.games if p.id in (g.p1_id, g.p2_id)]
-    return render_template("public/profile.html", **_ctx(t, "standings", p=p, row=row, games=games, total=len(rows)))
+    return render_template("viewer/profile.html", **_ctx(t, "standings", p=p, row=row, games=games, total=len(rows)))
 
 
 @bp.route("/t/<slug>/results.json")
@@ -202,7 +202,7 @@ def verify(slug):
         # Details stay in the server log: RPC errors can include the provider URL and any API key in it.
         current_app.logger.warning("Stellar verify failed for %s: %s", t.slug, e)
         error = True
-    return render_template("public/verify.html", **_ctx(t, "verify", check=check, error=error,
+    return render_template("viewer/verify.html", **_ctx(t, "verify", check=check, error=error,
                                                          local_hash=onchain.results_hash(t), key=onchain.chain_key(t),
                                                          contract=current_app.config["STELLAR_CONTRACT_ID"],
                                                          network=onchain.network(), explorer=onchain.explorer_url))

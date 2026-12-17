@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "public/_leaderboard.html" import leaderboard %}
+{% from "viewer/_leaderboard.html" import leaderboard %}
 {% set active_sport = sport.key %}
 {% block title %}{{ sport.name }} rankings{% if club %} · {{ club.name }}{% endif %} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
