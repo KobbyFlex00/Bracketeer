@@ -32,6 +32,10 @@ jobs:
         run: |
           flask db upgrade
           flask import-legacy legacy_data/*.json
+      - name: Concurrency tests on Postgres
+        env:
+          TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/bracketeer
+        run: pytest -q tests/test_postgres.py
 
   contract:
     runs-on: ubuntu-latest

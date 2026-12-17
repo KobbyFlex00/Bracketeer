@@ -8,12 +8,13 @@ until a new version is published; every version stays onchain.
 import hashlib
 import json
 import time
+from datetime import UTC, datetime
 
 from flask import current_app
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from .extensions import db
-from .models import Anchor, Tournament
+from .models import Anchor, ChainRead, Tournament
 from .ratings import career_ratings
 
 SCHEMA = "bracketeer.results/1"
@@ -269,21 +270,74 @@ def _cache():
 
 
 def _forget(key):
+    """Drop the cached onchain read for this key, here and in the shared table, so the next verify re-reads."""
     _cache().pop((network(), _cfg("STELLAR_CONTRACT_ID"), key), None)
+    _shared(lambda: ChainRead.query.filter_by(network=network(), contract_id=_cfg("STELLAR_CONTRACT_ID"),
+                                              chain_key=key).delete(), write=True)
+
+
+def _shared(fn, write=False):
+    """Run a chain_reads query in a savepoint. The shared cache is an optimisation: if it fails (for example the
+    table isn't migrated yet) verify carries on with the per-process cache instead of failing the page."""
+    try:
+        with db.session.begin_nested():
+            out = fn()
+        if write:
+            db.session.commit()
+        return out
+    except SQLAlchemyError as e:
+        current_app.logger.warning("Shared onchain cache unavailable, using per-process cache only: %s", e)
+        return None
+
+
+def _usable(record, newest_local: int) -> bool:
+    """A cached chain read is only good if it isn't older than a version this site already published. That catches
+    a publish made by another server instance, which can't clear this instance's memory."""
+    return (record["version"] if record else 0) >= newest_local
 
 
 def verify(t: Tournament, max_age: float = VERIFY_CACHE_SECONDS) -> dict:
     """Compare the fingerprint of the site's current data with the latest one onchain. The onchain read is cached
-    briefly per tournament (publishing clears it), so repeated page loads don't each cost an RPC call."""
+    briefly per tournament, in this process and in the shared chain_reads table, so repeated page loads across all
+    server instances don't each cost an RPC call. Publishing clears it, and a cached read older than a version
+    published here is never used."""
     digest, key = results_hash(t), chain_key(t)
+    versions = published(t)
+    newest_local = versions[-1].version if versions else 0
     cache_key = (network(), _cfg("STELLAR_CONTRACT_ID"), key)
+
+    record, found = None, False
     hit = _cache().get(cache_key)
-    if hit and time.monotonic() - hit[0] < max_age:
-        record = hit[1]
-    else:
+    if hit and time.monotonic() - hit[0] < max_age and _usable(hit[1], newest_local):
+        record, found = hit[1], True
+    if not found:
+        row = _shared(lambda: ChainRead.query.filter_by(network=cache_key[0], contract_id=cache_key[1],
+                                                        chain_key=key).first())
+        if row is not None:
+            age = (datetime.now(UTC) - _aware(row.read_at)).total_seconds()
+            if 0 <= age < max_age and _usable(row.record, newest_local):
+                record, found = row.record, True
+                _cache()[cache_key] = (time.monotonic() - age, record)
+    if not found:
         record = get_chain().latest(key)
         _cache()[cache_key] = (time.monotonic(), record)
+        _shared(lambda: _save_read(cache_key, record), write=True)
     return {"local": digest, "onchain": record, "match": bool(record) and record["hash"] == digest}
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)  # SQLite hands back naive datetimes
+
+
+def _save_read(cache_key, record):
+    net, contract, key = cache_key
+    row = ChainRead.query.filter_by(network=net, contract_id=contract, chain_key=key).first()
+    if row is None:
+        db.session.add(ChainRead(network=net, contract_id=contract, chain_key=key, record=record,
+                                 read_at=datetime.now(UTC)))
+    else:
+        row.record, row.read_at = record, datetime.now(UTC)
+    db.session.flush()  # inside the savepoint: a concurrent insert of the same key fails here, not at commit
 
 
 def extend_all() -> int:

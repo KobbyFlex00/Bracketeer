@@ -164,3 +164,18 @@ def test_football_knockout_cup_with_byes(db, make_tournament):
     db.session.commit()
     generate_round(t, "knockout")
     assert len(t.games_in_round(2)) == 2
+
+
+def test_pairing_rereads_rounds_saved_by_another_request(db, make_tournament):
+    # This request loaded the tournament before another one saved round 1 (two TDs, a double click, two
+    # serverless instances). Pairing must see that round, not pair round 1 a second time.
+    t = make_tournament("scrabble")
+    assert t.max_round == 0  # loaded: t.games is now [] in this session
+    a, b, c, d = (p.id for p in t.participants)
+    db.session.execute(db.insert(Game), [
+        {"tournament_id": t.id, "round": 1, "stage": "main", "board": 1, "p1_id": a, "p2_id": b, "result": PENDING},
+        {"tournament_id": t.id, "round": 1, "stage": "main", "board": 2, "p1_id": c, "p2_id": d, "result": PENDING},
+    ])
+    with pytest.raises(PairingError, match="round 1"):
+        generate_round(t, "swiss")
+    assert db.session.scalar(db.select(db.func.count()).select_from(Game).where(Game.tournament_id == t.id)) == 2

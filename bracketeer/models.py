@@ -102,6 +102,22 @@ class Anchor(db.Model):
                                                                   order_by="Anchor.version"))
 
 
+class ChainRead(db.Model):
+    """The last onchain read of a tournament's latest version, shared by every server instance.
+
+    On Vercel each function instance has its own memory, so a per-process cache alone would let every warm
+    instance call Stellar RPC for the same tournament. This row is that cache, kept in the database they share."""
+
+    __tablename__ = "chain_reads"
+    __table_args__ = (db.UniqueConstraint("network", "contract_id", "chain_key", name="uq_chain_read"),)
+    id = db.Column(db.Integer, primary_key=True)
+    network = db.Column(db.String(20), nullable=False)
+    contract_id = db.Column(db.String(56), nullable=False)
+    chain_key = db.Column(db.String(140), nullable=False)
+    record = db.Column(db.JSON)  # the chain's latest {version, hash, ledger, timestamp}; NULL if nothing onchain
+    read_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
+
+
 class Player(db.Model):
     """One person (or team) across every tournament of a sport; carries their career rating."""
 

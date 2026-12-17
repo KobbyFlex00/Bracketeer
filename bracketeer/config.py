@@ -20,7 +20,9 @@ def _flag(name: str, default: bool = False) -> bool:
 
 
 class Config:
-    PRODUCTION = os.environ.get("BRACKETEER_ENV", "development") == "production"
+    # Any Vercel deployment (production or preview) counts as production, so it can never fall back to the
+    # public dev SECRET_KEY or non-Secure cookies if BRACKETEER_ENV is left out of the project settings.
+    PRODUCTION = os.environ.get("BRACKETEER_ENV", "development") == "production" or bool(os.environ.get("VERCEL"))
     SECRET_KEY = os.environ.get("SECRET_KEY") or ("" if PRODUCTION else "dev-only-insecure-key")
     SQLALCHEMY_DATABASE_URI = _database_url()
     # Neon's pooled URL (PgBouncer) serves the app; Alembic migrations need a direct session,

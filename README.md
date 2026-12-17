@@ -49,11 +49,13 @@ For every sport:
 - **Swiss pairing never repeats a match-up when it can avoid it.** It backtracks instead of falling back to a rematch.
 - **No more "ghost points".** Every stat is computed from the games themselves, so nothing is stored twice.
 
-## Free hosting (Render + Neon)
+## Free hosting (Vercel + Neon)
 
 The whole app runs for free with no expiry date:
-- [Render](https://render.com) free web service runs the app.
+- [Vercel](https://vercel.com) runs the Flask app (pages and admin) as one Python function, from `app.py`.
 - [Neon](https://neon.com) free Postgres stores the data.
+
+Live at https://bracketeer-ten.vercel.app (Vercel project `bracketeer`, deployed from `main`).
 
 1. **Get the database URLs.** The database is Neon project `red-voice-54849345`
    (org `org-lingering-fire-17770382`), branch `production`. With the [Neon CLI](https://neon.com/docs/cli/install)
@@ -68,26 +70,30 @@ The whole app runs for free with no expiry date:
    Free plan rejects it; uncomment it after upgrading.
    `.env.local` is git-ignored and loaded automatically by the app. You can also copy both URLs from
    Neon Console → **Connect** (toggle *Connection pooling* on for the pooled one).
-2. **Deploy the app.** On render.com choose **New → Blueprint** and select this repository. Render reads
-   `render.yaml` and asks for three values:
-   - `DATABASE_URL`: the **pooled** Neon URL (host contains `-pooler`). The app uses it.
-   - `DATABASE_URL_UNPOOLED`: the **direct** Neon URL. Only `flask db upgrade` uses it, because
-     migrations need a real session rather than the pooler.
-   - `ADMIN_PASSWORD`: the TD login password (8+ characters). The username is `admin`; change
-     `ADMIN_USERNAME` in Render to pick another.
-3. Wait for the deploy to finish, then open `https://<your-app>.onrender.com/admin/` and sign in.
-4. **Bring over the old tournaments.** In the dashboard, use **Import** and upload each file from
+2. **Set the Vercel environment variables** (Project → Settings → Environment Variables, Production and Preview):
+   - `DATABASE_URL`: the **pooled** Neon URL (host contains `-pooler`).
+   - `SECRET_KEY`: a long random string. Every Vercel deployment runs in production mode and refuses
+     to start without it.
+   - `BRACKETEER_ENV=production`, `STELLAR_NETWORK=testnet`, `STELLAR_CONTRACT_ID`, and optionally
+     `STELLAR_SECRET_KEY` (without it, publishing to Stellar is switched off).
+3. **Migrate and create the TD login from your machine.** Vercel has no start command, so run these locally
+   with `.env.local` pointing at Neon whenever `migrations/` changes or you want to reset the TD password:
+   ```bash
+   flask db upgrade                       # uses DATABASE_URL_UNPOOLED: migrations need a direct session
+   ADMIN_PASSWORD='...' flask ensure-admin   # username is admin unless ADMIN_USERNAME is set
+   ```
+4. **Deploy.** Pushing to `main` deploys production; pull requests get preview deployments.
+5. **Bring over the old tournaments.** In the dashboard, use **Import** and upload each file from
    `legacy_data/`, or run `flask import-legacy legacy_data/*.json` locally with `.env.local` pointing at Neon.
-5. **Tidy up career profiles.** Entries join a profile automatically when the name matches an earlier one.
+6. **Tidy up career profiles.** Entries join a profile automatically when the name matches an earlier one.
    On **Dashboard → Players & career profiles**, merge spellings of the same person (e.g. "George" into
    "George Kobby Osae"); the merged spelling is remembered for future tournaments. Give each tournament its
    date in **Settings**, so ratings carry over in the right order (otherwise the order they were created is used).
 
-Things to know about the free tier:
-- The app sleeps after 15 minutes without visitors, and the first visit after that takes about 30 seconds.
-  On tournament days you can keep it awake with a free monitor at [cron-job.org](https://cron-job.org)
-  pinging `https://<your-app>.onrender.com/healthz` every 10 minutes.
-- To change the TD password, update `ADMIN_PASSWORD` in Render and redeploy.
+Things to know about Vercel:
+- Vercel treats any folder named `public/` as static files and leaves it out of the Python function, which is
+  why the public pages live in `bracketeer/viewer/`. Don't add a `public/` folder inside the app.
+- Each function instance opens a database connection per request (`NullPool`); Neon's pooler does the pooling.
 
 ## Verified on Stellar: how it works
 
@@ -112,8 +118,8 @@ Anyone: download results.json ─▶ sha256sum ─▶ compare with `latest` ─�
    stellar contract invoke --network testnet --id <contract id> --source-account <any> -- latest --slug <slug>
    ```
 
-Live examples: [The Clash of the Word Wizards](https://bracketeer.onrender.com/t/the-clash-of-the-word-wizards/verify)
-and [Back to School Tournament](https://bracketeer.onrender.com/t/back-to-school-tournament/verify). The contract,
+Live examples: [The Clash of the Word Wizards](https://bracketeer-ten.vercel.app/t/the-clash-of-the-word-wizards/verify)
+and [Back to School Tournament](https://bracketeer-ten.vercel.app/t/back-to-school-tournament/verify). The contract,
 its interface and deploy steps are in [`contracts/README.md`](contracts/README.md).
 
 **Setup:** set `STELLAR_CONTRACT_ID` and `STELLAR_SECRET_KEY` (the contract admin's secret) on the server. Run
@@ -150,14 +156,14 @@ bracketeer/
   pairing/           swiss.py, round_robin.py, knockout.py, sides.py (pure, unit-tested)
   sports/            scrabble.py, chess.py, football.py — scoring, tie-breaks, result entry
   admin/routes.py    TD dashboard
-  public/routes.py   public pages + CSV
+  viewer/routes.py   public pages + CSV
   backup.py          JSON backup/restore and legacy import
   templates/ static/
 migrations/          database schema (Flask-Migrate / Alembic)
 contracts/           Soroban (Stellar) results-registry contract, in Rust
 tests/               pytest suite
 legacy_data/         tournaments from the old atu-scrabble-engine
-render.yaml          Render deployment blueprint
+app.py, vercel.json  Vercel entrypoint and settings
 ```
 
 ### Adding a migration after changing models

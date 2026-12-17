@@ -5,7 +5,7 @@ from click.testing import CliRunner
 
 from bracketeer import onchain
 from bracketeer.backup import export_tournament, import_data
-from bracketeer.models import P1, P2, Anchor, Game, Tournament
+from bracketeer.models import P1, P2, Anchor, ChainRead, Game, Tournament
 
 
 def export_tournament_stub():
@@ -299,7 +299,9 @@ def test_public_badge_and_verify_page(chain, client, finished, db, monkeypatch):
     assert b"changed since they were published" in client.get(f"{url}/verify").data
     # Stellar unreachable: the page still renders, with a clear message.
     monkeypatch.setattr(chain, "latest", lambda key: (_ for _ in ()).throw(onchain.OnchainError("rpc down")))
-    client.application.extensions.pop("onchain_latest", None)  # past the cache, so the outage is seen
+    client.application.extensions.pop("onchain_latest", None)  # past the cache (this instance's and the
+    ChainRead.query.delete()                                      # shared one), so the outage is seen
+    db.session.commit()
     page = client.get(f"{url}/verify").data
     assert b"Couldn't reach Stellar" in page and b"rpc down" not in page  # details stay in the server log
 
@@ -362,3 +364,47 @@ def test_verify_page_caches_the_onchain_read(chain, client, finished, db, monkey
     assert b"changed since they were published" in client.get(f"/t/{finished.slug}/verify").data
     onchain.publish(finished)  # publishing clears the cache, so the new version shows straight away
     assert b"version 2" in client.get(f"/t/{finished.slug}/verify").data
+
+
+def _counting_reads(chain, monkeypatch):
+    reads, real = {"n": 0}, chain.latest
+
+    def counting(key):
+        reads["n"] += 1
+        return real(key)
+
+    monkeypatch.setattr(chain, "latest", counting)
+    return reads
+
+
+def test_verify_cache_is_shared_across_server_instances(app, chain, client, finished, db, monkeypatch):
+    onchain.publish(finished)
+    reads = _counting_reads(chain, monkeypatch)
+    assert b"These results match Stellar" in client.get(f"/t/{finished.slug}/verify").data
+    for _ in range(3):  # each request lands on a fresh instance: its own memory is empty, the database isn't
+        app.extensions.pop("onchain_latest", None)
+        assert b"These results match Stellar" in client.get(f"/t/{finished.slug}/verify").data
+    assert reads["n"] == 1
+
+
+def test_verify_ignores_a_cached_read_older_than_a_publish_from_another_instance(app, chain, client, finished, db,
+                                                                                  monkeypatch):
+    onchain.publish(finished)
+    assert b"These results match Stellar" in client.get(f"/t/{finished.slug}/verify").data  # v1 cached here
+    finished.games[0].score1 = 999
+    db.session.commit()
+    mine = dict(app.extensions["onchain_latest"])
+    onchain.publish(finished)  # v2, published by another instance: it can't clear this instance's memory
+    app.extensions["onchain_latest"] = mine
+    page = client.get(f"/t/{finished.slug}/verify").data
+    assert b"These results match Stellar" in page and b"version 2" in page
+
+
+def test_verify_still_works_without_the_shared_cache_table(app, chain, client, finished, db, monkeypatch):
+    onchain.publish(finished)
+    ChainRead.__table__.drop(db.engine)  # e.g. deployed before `flask db upgrade` ran
+    reads = _counting_reads(chain, monkeypatch)
+    for _ in range(3):
+        assert b"These results match Stellar" in client.get(f"/t/{finished.slug}/verify").data
+    assert reads["n"] == 1  # the per-process cache still holds
+    ChainRead.__table__.create(db.engine)  # so the fixture's drop_all finds it
