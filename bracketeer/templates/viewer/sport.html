@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "public/_leaderboard.html" import leaderboard %}
+{% from "viewer/_leaderboard.html" import leaderboard %}
 {% from "_sport.html" import tile_word, sport_mark with context %}
 {% set active_sport = sport.key %}
 {% block title %}{{ sport.name }} · {{ SITE_NAME }}{% endblock %}

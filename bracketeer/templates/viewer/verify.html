@@ -1,4 +1,4 @@
-{% extends "public/_tournament.html" %}
+{% extends "viewer/_tournament.html" %}
 {% block page %}
 {% set rec = check.onchain if check else none %}
 <div class="card verify-result {{ 'ok' if check and check.match else 'bad' if rec else 'none' }}">

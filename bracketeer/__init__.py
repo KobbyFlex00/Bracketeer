@@ -37,8 +37,8 @@ def create_app(config_overrides: dict | None = None) -> Flask:
     from .admin.routes import bp as admin_bp
     from .auth import bp as auth_bp
     from .cli import register_cli
-    from .public.routes import bp as public_bp
     from .sports import SPORTS
+    from .viewer.routes import bp as public_bp
     from .views import register_template_helpers
 
     app.register_blueprint(auth_bp)

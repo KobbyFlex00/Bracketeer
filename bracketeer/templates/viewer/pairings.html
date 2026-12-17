@@ -1,5 +1,5 @@
-{% extends "public/_tournament.html" %}
-{% from "public/_game.html" import game_row %}
+{% extends "viewer/_tournament.html" %}
+{% from "viewer/_game.html" import game_row %}
 {% block page %}
 {% if not t.max_round %}
   <div class="card muted">No rounds have been paired yet.</div>
