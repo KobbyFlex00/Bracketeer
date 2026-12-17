@@ -3,7 +3,7 @@ import os
 from dotenv import load_dotenv
 
 # Load env files before .config is imported: Config reads os.environ at class definition.
-# `neon env pull` writes .env.local; values already in the environment (Render) always win.
+# `neon env pull` writes .env.local; values already in the environment (Vercel) always win.
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 load_dotenv(os.path.join(_ROOT, ".env.local"))
 load_dotenv(os.path.join(_ROOT, ".env"))
