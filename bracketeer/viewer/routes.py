@@ -112,7 +112,7 @@ def standings(slug):
     rows = t.rules.standings(t)
     wg = woogles.public_ratings(t, [r.p for r in rows])
     return render_template("viewer/standings.html", **_ctx(t, "standings", rows=rows, wg=wg,
-                                                           wg_pool=t.setting("woogles_pool", woogles.DEFAULT_POOL)))
+                                                           wg_pool=woogles.pool_for(t)))
 
 
 @bp.route("/t/<slug>/pairings")

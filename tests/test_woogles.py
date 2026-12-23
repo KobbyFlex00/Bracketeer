@@ -211,9 +211,26 @@ def _fetched(admin, monkeypatch):
 def test_public_standings_show_woogles(admin, client, monkeypatch):
     t = _fetched(admin, monkeypatch)
     page = client.get(f"/t/{t.slug}").get_data(as_text=True)
-    assert "Woogles" in page and "1750" in page
-    csv = client.get(f"/t/{t.slug}/standings.csv").get_data(as_text=True)
-    assert csv.splitlines()[0].endswith("Woogles") and "1750" in csv
+    assert '<td class="num hide-sm muted">1750</td>' in page and "&#39;rd&#39;" not in page
+    lines = client.get(f"/t/{t.slug}/standings.csv").get_data(as_text=True).splitlines()
+    assert lines[0].endswith("Woogles")
+    assert {line.rsplit(",", 1)[1] for line in lines[1:]} == {"1750", ""}
+
+
+def test_bad_stored_pool_falls_back(admin, client, monkeypatch, db):
+    t = _fetched(admin, monkeypatch)
+    t.settings = {**(t.settings or {}), "woogles_pool": ["not", "a", "pool"]}
+    db.session.commit()
+    assert "1750" in client.get(f"/t/{t.slug}").get_data(as_text=True)
+
+
+def test_display_settings_do_not_change_the_fingerprint(admin, monkeypatch, db):
+    from bracketeer.onchain import canonical_results
+    t = _fetched(admin, monkeypatch)
+    before = canonical_results(t)
+    t.settings = {**(t.settings or {}), "woogles_public": False, "woogles_pool": "NWL23.classic.blitz"}
+    db.session.commit()
+    assert canonical_results(t) == before
 
 
 def test_public_standings_hide_woogles_when_switched_off(admin, client, monkeypatch, db):
