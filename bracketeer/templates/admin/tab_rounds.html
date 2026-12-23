@@ -6,6 +6,7 @@
     <form class="row" method="post" action="{{ url_for('admin.generate', tid=t.id) }}" style="margin-top:.5rem">
       {% include "admin/_csrf.html" %}
       <input type="hidden" name="system" value="lagged_swiss">
+      <input type="hidden" name="round" value="{{ t.max_round + 1 }}">
       <span class="muted small">Or pair it now on the standings after round {{ t.max_round - 1 }}:</span>
       <button class="btn" type="submit">Pair round {{ t.max_round + 1 }} with Modified Swiss</button>
     </form>
@@ -14,6 +15,7 @@
   <form class="row" method="post" action="{{ url_for('admin.generate', tid=t.id) }}">
     {% include "admin/_csrf.html" %}
     <strong>Pair round {{ t.max_round + 1 }}</strong>
+    <input type="hidden" name="round" value="{{ t.max_round + 1 }}">
     <select name="system" aria-label="Pairing system" style="width:auto">
       {% for k, label in rules.pairing_systems.items() %}<option value="{{ k }}" {{ 'selected' if k == default_system }}>{{ label }}</option>{% endfor %}
     </select>

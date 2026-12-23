@@ -380,7 +380,8 @@ def manage_participant(tid, pid):
 def generate(tid):
     t = _tournament(tid)
     try:
-        r = generate_round(t, request.form.get("system", default_system(t)))
+        r = generate_round(t, request.form.get("system", default_system(t)),
+                           expected_round=request.form.get("round", type=int))
         flash(f"Round {r} paired.", "success")
     except PairingError as e:
         db.session.rollback()

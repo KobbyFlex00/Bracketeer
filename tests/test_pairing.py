@@ -98,3 +98,12 @@ def test_orient_balances_and_flips_rematches():
     assert orient([(1, 2)], {}, {frozenset((1, 2)): 1}, {}) == [(2, 1)]
     # Fresh players: higher rank gets P1.
     assert orient([(5, 3)], {}, {}, {3: 0, 5: 1}) == [(3, 5)]
+
+
+def test_swiss_moves_the_bye_when_the_usual_choice_forces_a_rematch():
+    # E would normally take the bye, but then A has nobody left to play. Giving D the bye instead avoids it.
+    A, B, C, D, E = "ABCDE"
+    played = Counter({frozenset(p): 1 for p in ((A, B), (A, C), (A, D))})
+    pairs = swiss_pairs([A, B, C, D, E], played, set())
+    assert (D, None) in pairs
+    assert not any(played.get(frozenset(p), 0) for p in pairs if p[1])

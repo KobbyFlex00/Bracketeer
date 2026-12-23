@@ -276,3 +276,16 @@ def test_modified_swiss_ignores_the_latest_round_even_when_it_is_finished(db, ma
     generate_round(t, "lagged_swiss")
     assert {frozenset((g.p1_id, g.p2_id)) for g in t.games_in_round(4)} == {frozenset((A.id, B.id)),
                                                                            frozenset((C.id, D.id))}
+
+
+def test_a_repeated_pairing_request_is_refused(db, make_tournament):
+    # A double click after round 1 is finished: the second request still means round 2 and must not pair round 3.
+    t = make_tournament("scrabble", names=tuple("ABCDEF"))
+    generate_round(t, "random", expected_round=1)
+    for g in t.games_in_round(1):
+        g.result, g.spread = P1, 40
+    db.session.commit()
+    assert generate_round(t, "lagged_swiss", expected_round=2) == 2
+    with pytest.raises(PairingError, match="Round 2 has already been paired"):
+        generate_round(t, "lagged_swiss", expected_round=2)
+    assert t.max_round == 2

@@ -180,7 +180,10 @@ def test_christmas_bash_format(admin):
         finish(rnd - 1)
     finish(6)
     for rnd in (7, 8, 9):
+        top_two = {r.p.id for r in t.rules.standings(t)[:2]}
         pair("koh", rnd)
+        board1 = next(g for g in t.games_in_round(rnd) if g.board == 1)
+        assert {board1.p1_id, board1.p2_id} == top_two  # King of the Hill: 1st v 2nd on the top board
         finish(rnd)
     early = {frozenset((g.p1_id, g.p2_id)) for g in t.games if g.p2_id and g.round <= 6}
     assert len(early) == len([g for g in t.games if g.p2_id and g.round <= 6])  # no rematch in rounds 1-6
