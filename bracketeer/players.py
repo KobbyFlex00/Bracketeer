@@ -52,6 +52,9 @@ def merge(source: Player, target: Player) -> int:
     if source.woogles_username and not target.woogles_username:
         target.woogles_username = source.woogles_username
         target.woogles_ratings, target.woogles_fetched_at = source.woogles_ratings, source.woogles_fetched_at
+    elif (source.woogles_username == target.woogles_username and source.woogles_fetched_at
+          and (not target.woogles_fetched_at or source.woogles_fetched_at > target.woogles_fetched_at)):
+        target.woogles_ratings, target.woogles_fetched_at = source.woogles_ratings, source.woogles_fetched_at
     moved = Participant.query.filter_by(player_id=source.id).update({"player_id": target.id})
     db.session.expire(source, ["participants"])  # a stale loaded list would null the moved entries on delete
     db.session.delete(source)

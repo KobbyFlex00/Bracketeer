@@ -380,12 +380,15 @@ def manage_participant(tid, pid):
             p.club = club.upper() if upper else club
             p.seed_rating = _rating(request.form.get("rating"), p.seed_rating)
             handle = woogles.clean_username(request.form.get("woogles")) if "woogles" in request.form else False
+            shown = p.player.woogles_username if p.player else None  # what the form was filled in with
         except ValueError as e:
             flash(str(e), "danger")
             return _back(t, "participants")
         if p.player is None or p.name.casefold() != old_name.casefold():
             relink_on_rename(p, t.sport)
-        if handle is not False and handle != p.player.woogles_username:
+        # Only a username the TD actually changed is saved. A rename that joined another profile keeps that
+        # profile's username unless the field was edited too.
+        if handle is not False and handle != shown and handle != p.player.woogles_username:
             p.player.woogles_username = handle
             p.player.woogles_ratings = p.player.woogles_fetched_at = None  # those were someone else's
         flash(f"Updated {p.name}.", "success")

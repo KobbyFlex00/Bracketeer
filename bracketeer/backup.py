@@ -20,7 +20,8 @@ def export_tournament(t: Tournament) -> dict:
             "held_on": t.held_on.isoformat() if t.held_on else None,
         },
         "participants": [
-            {"id": p.id, "name": p.name, "club": p.club or "", "seed_rating": p.seed_rating, "active": p.active}
+            {"id": p.id, "name": p.name, "club": p.club or "", "seed_rating": p.seed_rating, "active": p.active,
+             **({"woogles": p.player.woogles_username} if p.player and p.player.woogles_username else {})}
             for p in t.participants
         ],
         "games": [
@@ -54,7 +55,9 @@ def import_data(data, fallback_name: str = "Imported Tournament") -> Tournament:
         new = Participant(tournament=t, name=p["name"], club=p.get("club", ""),
                           seed_rating=int(p.get("seed_rating", 1200)), active=bool(p.get("active", True)))
         db.session.add(new)
-        link(new, t.sport)
+        player = link(new, t.sport)
+        if p.get("woogles") and not player.woogles_username:
+            player.woogles_username = str(p["woogles"])[:40]
         id_map[p["id"]] = new
     for g in data.get("games", []):
         if g.get("result") not in RESULTS or g.get("p1") not in id_map:

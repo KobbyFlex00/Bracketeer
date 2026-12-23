@@ -126,3 +126,76 @@ def test_merge_keeps_the_username(db):
     from bracketeer.players import merge
     merge(a, b)
     assert b.woogles_username == "kofim"
+
+
+@pytest.mark.parametrize("body", [[], {"other": 1}, {"json": "[1, 2]"}, {"json": '{"Data": [1]}'}, {"json": "not json"}])
+def test_parse_rejects_odd_answers(body):
+    with pytest.raises(ValueError):
+        woogles.parse(body)
+
+
+def test_unrated_player_is_empty_not_an_error():
+    assert woogles.parse({"json": "{}"}) == {} and woogles.parse({"json": '{"Data": {}}'}) == {}
+
+
+def test_one_surprise_does_not_lose_the_others():
+    a, b = Player(name="A", woogles_username="a"), Player(name="B", woogles_username="b")
+
+    def fetcher(u):
+        if u == "a":
+            raise RuntimeError("boom")
+        return {"CSW24.classic.regular": {"r": 1600, "rd": 70}}
+    updated, errors = woogles.refresh([a, b], fetcher)
+    assert updated == 1 and b.woogles_ratings and errors == ["A: unexpected error"]
+
+
+def test_slow_answers_are_cut_off(monkeypatch):
+    import threading
+    monkeypatch.setattr(woogles, "BUDGET", 0.2)
+    gate = threading.Event()
+    a, b = Player(name="A", woogles_username="a"), Player(name="B", woogles_username="b")
+
+    def fetcher(u):
+        if u == "a":
+            gate.wait(5)
+        return {"CSW24.classic.regular": {"r": 1600, "rd": 70}}
+    updated, errors = woogles.refresh([a, b], fetcher)
+    gate.set()
+    assert updated == 1 and b.woogles_ratings and "too slow" in errors[0]
+
+
+def test_rename_into_another_profile_keeps_its_username(admin):
+    _create(admin, ["Kofi Mensah, ATU, , kofim"])
+    t = _create(admin, ["K Mensah, ATU, , kofi_old"])
+    p = t.participants[0]
+    old = p.player
+    admin.post(f"/admin/t/{t.id}/participants/{p.id}",
+               data={"action": "edit", "name": "Kofi Mensah", "club": "ATU", "rating": p.seed_rating, "woogles": "kofi_old"})
+    assert p.player is not old and p.player.woogles_username == "kofim"
+
+
+def test_backup_keeps_the_username(admin, db):
+    from bracketeer.backup import export_tournament, import_data
+    t = _create(admin, ["Kofi Mensah, ATU, , kofim"])
+    data = export_tournament(t)
+    assert data["participants"][0]["woogles"] == "kofim"
+    for p in list(t.participants):
+        p.player.woogles_username = None
+    db.session.commit()
+    t2 = import_data(data)
+    assert t2.participants[0].player.woogles_username == "kofim"
+
+
+def test_merge_same_username_keeps_the_fresher_ratings(db):
+    from datetime import UTC, datetime, timedelta
+
+    from bracketeer.players import merge
+    now = datetime.now(UTC)
+    a = Player(sport="scrabble", name="A", woogles_username="k", woogles_ratings={"x": {"r": 2, "rd": 1}},
+               woogles_fetched_at=now)
+    b = Player(sport="scrabble", name="B", woogles_username="k", woogles_ratings={"x": {"r": 1, "rd": 1}},
+               woogles_fetched_at=now - timedelta(days=1))
+    db.session.add_all([a, b])
+    db.session.commit()
+    merge(a, b)
+    assert b.woogles_ratings["x"]["r"] == 2
