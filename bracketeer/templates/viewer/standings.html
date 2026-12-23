@@ -11,6 +11,7 @@
     <th class="rank">#</th><th>{{ rules.participant_label }}</th>
     {% if rules.has_clubs %}<th class="hide-sm">Club</th>{% endif %}
     {% for key, label, cls in rules.columns %}<th class="{{ cls }}">{{ label }}</th>{% endfor %}
+    {% if wg %}<th class="num hide-sm" title="Woogles {{ wg_pool }} rating">Woogles</th>{% endif %}
   </tr></thead>
   <tbody>
   {% for r in rows %}
@@ -22,6 +23,7 @@
         {% set v = r.stats[key]|stat(rules, key) %}
         <td class="{{ cls }}">{{ v|signed if 'signed' in cls else v }}</td>
       {% endfor %}
+      {% if wg %}<td class="num hide-sm muted">{{ wg.get(r.p.id) if wg.get(r.p.id) is not none else '–' }}</td>{% endif %}
     </tr>
   {% else %}
     <tr><td colspan="9" class="muted">No {{ rules.participant_plural|lower }} yet.</td></tr>
@@ -29,7 +31,7 @@
   </tbody>
 </table>
 </div>
-{% if t.sport == 'scrabble' %}<p class="muted small">Ranked by wins, then spread, then SOS (sum of opponents' wins), then rating. Ratings use Elo (K={{ t.setting('elo_k', 20) }}).</p>
+{% if t.sport == 'scrabble' %}<p class="muted small">Ranked by wins, then spread, then SOS (sum of opponents' wins), then rating. Ratings use Elo (K={{ t.setting('elo_k', 20) }}).{% if wg %} Woogles ratings are {{ wg_pool }} on Woogles' own scale and play no part in the ranking.{% endif %}</p>
 {% elif t.sport == 'chess' %}<p class="muted small">Tie-breaks: Buchholz (sum of opponents' points), Sonneborn-Berger, wins, rating.</p>
 {% else %}<p class="muted small">{{ t.setting('win_points', 3) }} points for a win, 1 for a draw. Ties broken by goal difference, then goals scored.{% if t.format == 'league_knockout' %} Top {{ t.setting('ko_teams', 4) }} go to the knockout.{% endif %}</p>{% endif %}
 {% endblock %}

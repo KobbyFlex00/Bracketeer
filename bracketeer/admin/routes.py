@@ -186,6 +186,8 @@ def update_settings(tid):
                 settings[key] = cast(f[key])
         if "woogles_pool" in f:
             settings["woogles_pool"] = woogles.clean_pool(f.get("woogles_pool"))
+        if "woogles_public_present" in f:
+            settings["woogles_public"] = bool(f.get("woogles_public"))
         if "team_battle_present" in f:
             settings["team_battle"] = bool(f.get("team_battle"))
         t.settings = settings

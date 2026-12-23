@@ -199,3 +199,31 @@ def test_merge_same_username_keeps_the_fresher_ratings(db):
     db.session.commit()
     merge(a, b)
     assert b.woogles_ratings["x"]["r"] == 2
+
+
+def _fetched(admin, monkeypatch):
+    monkeypatch.setattr(woogles, "fetch", lambda u: {"CSW24.classic.regular": {"r": 1750, "rd": 60}})
+    t = _create(admin, ["Kofi Mensah, ATU, , kofim", "Ama Owusu, ATU"])
+    admin.post(f"/admin/t/{t.id}/woogles")
+    return t
+
+
+def test_public_standings_show_woogles(admin, client, monkeypatch):
+    t = _fetched(admin, monkeypatch)
+    page = client.get(f"/t/{t.slug}").get_data(as_text=True)
+    assert "Woogles" in page and "1750" in page
+    csv = client.get(f"/t/{t.slug}/standings.csv").get_data(as_text=True)
+    assert csv.splitlines()[0].endswith("Woogles") and "1750" in csv
+
+
+def test_public_standings_hide_woogles_when_switched_off(admin, client, monkeypatch, db):
+    t = _fetched(admin, monkeypatch)
+    t.settings = {**(t.settings or {}), "woogles_public": False}
+    db.session.commit()
+    assert "1750" not in client.get(f"/t/{t.slug}").get_data(as_text=True)
+    assert "Woogles" not in client.get(f"/t/{t.slug}/standings.csv").get_data(as_text=True)
+
+
+def test_no_woogles_column_without_ratings(admin, client):
+    t = _create(admin, ["Kofi Mensah, ATU, , kofim"])
+    assert "Woogles" not in client.get(f"/t/{t.slug}").get_data(as_text=True)
