@@ -41,6 +41,10 @@ def _name(p):
     return {"name": p.name, "club": p.club or ""} if p else None
 
 
+# Settings that only change what a page shows, never a result: kept out of the fingerprint, so changing them
+# doesn't make a published tournament look edited.
+DISPLAY_ONLY = frozenset({"woogles_pool", "woogles_public"})
+
 def canonical_results(t: Tournament) -> bytes:
     """The tournament as bytes that only change when its results do. Internal database ids are left out, so a
     restored backup or another database produces the same bytes; so is the slug, which changes on rename."""
@@ -56,7 +60,8 @@ def canonical_results(t: Tournament) -> bytes:
     payload = {
         "schema": SCHEMA,
         "tournament": {"name": t.name, "sport": t.sport, "format": t.format,
-                       "held_on": t.held_on.isoformat() if t.held_on else None, "settings": t.settings or {}},
+                       "held_on": t.held_on.isoformat() if t.held_on else None,
+                       "settings": {k: v for k, v in (t.settings or {}).items() if k not in DISPLAY_ONLY}},
         "participants": sorted(({**_name(p), "seed_rating": p.seed_rating, "active": p.active} for p in t.participants),
                                key=lambda p: (p["name"], p["club"])),
         "games": games,

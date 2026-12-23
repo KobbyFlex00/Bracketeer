@@ -119,3 +119,31 @@ def rating(player, pool: str) -> dict | None:
     if player is None or not player.woogles_ratings:
         return None
     return player.woogles_ratings.get(pool)
+
+
+def pool_for(t) -> str:
+    """The tournament's pool, or the default if the stored one isn't valid (e.g. from an edited backup)."""
+    try:
+        return clean_pool(t.setting("woogles_pool"))
+    except (ValueError, TypeError, AttributeError):
+        return DEFAULT_POOL
+
+
+def public_ratings(t, participants) -> dict | None:
+    """{participant id: Woogles rating} for the public pages, or None when the column shouldn't show.
+
+    Shows for Scrabble when the TD hasn't switched it off and at least one player has a rating in the
+    tournament's pool. One query for every player, so a long standings table stays one round trip."""
+    if t.sport != "scrabble" or not t.setting("woogles_public", True):
+        return None
+    from .models import Player
+    ids = {p.player_id for p in participants if p.player_id}
+    if not ids:
+        return None
+    pool = pool_for(t)
+    by_player = {}
+    for pl in Player.query.filter(Player.id.in_(ids)):
+        r = rating(pl, pool)
+        by_player[pl.id] = r.get("r") if isinstance(r, dict) else None
+    out = {p.id: by_player.get(p.player_id) for p in participants}
+    return out if any(v is not None for v in out.values()) else None

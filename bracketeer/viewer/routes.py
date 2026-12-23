@@ -3,7 +3,7 @@ import io
 
 from flask import Blueprint, Response, abort, current_app, render_template, request
 
-from .. import onchain
+from .. import onchain, woogles
 from ..engine import champion, knockout_rounds
 from ..extensions import db
 from ..models import Participant, Player, Tournament
@@ -109,7 +109,10 @@ def standings(slug):
     t = _by_slug(slug)
     if t.sport == "football" and t.format == "knockout":
         return bracket(slug)
-    return render_template("viewer/standings.html", **_ctx(t, "standings", rows=t.rules.standings(t)))
+    rows = t.rules.standings(t)
+    wg = woogles.public_ratings(t, [r.p for r in rows])
+    return render_template("viewer/standings.html", **_ctx(t, "standings", rows=rows, wg=wg,
+                                                           wg_pool=woogles.pool_for(t)))
 
 
 @bp.route("/t/<slug>/pairings")
@@ -221,9 +224,13 @@ def _csv(t, name, header, rows):
 def standings_csv(slug):
     t = _by_slug(slug)
     cols = t.rules.columns
+    standings = t.rules.standings(t)
+    wg = woogles.public_ratings(t, [r.p for r in standings])
     rows = [[r.rank, r.p.name, r.p.club or ""] + [t.rules.fmt(k, r.stats[k]) for k, _, _ in cols]
-            for r in t.rules.standings(t)]
-    return _csv(t, "standings", ["Rank", "Name", "Club"] + [label for _, label, _ in cols], rows)
+            + ([wg.get(r.p.id) if wg.get(r.p.id) is not None else ""] if wg else [])
+            for r in standings]
+    head = ["Rank", "Name", "Club"] + [label for _, label, _ in cols] + (["Woogles"] if wg else [])
+    return _csv(t, "standings", head, rows)
 
 
 @bp.route("/t/<slug>/results.csv")
