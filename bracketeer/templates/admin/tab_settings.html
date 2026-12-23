@@ -11,6 +11,8 @@
       <div class="muted small">“Live” pages auto-refresh for spectators.</div></div>
     {% if t.sport == 'scrabble' %}
       <div class="field"><label for="bs">Bye spread</label><input id="bs" name="bye_spread" inputmode="numeric" value="{{ t.setting('bye_spread', 50) }}"></div>
+      <div class="field"><label for="wgp">Woogles rating pool</label><input id="wgp" name="woogles_pool" value="{{ t.setting('woogles_pool', 'CSW24.classic.regular') }}" maxlength="60" spellcheck="false">
+        <div class="muted small">Lexicon.variant.speed as Woogles names it. Speeds: ultrablitz (≤2 min), blitz (under 6), rapid (6–14), regular (over 14), so 15+1 is <code>regular</code>.</div></div>
     {% endif %}
     {% if t.sport == 'chess' %}
       <div class="field"><label for="bp">Points for a bye</label><select id="bp" name="bye_points">{% for v in (1.0, 0.5, 0.0) %}<option value="{{ v }}" {{ 'selected' if t.setting('bye_points', 1)|float == v }}>{{ v }}</option>{% endfor %}</select></div>

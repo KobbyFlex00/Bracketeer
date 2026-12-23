@@ -6,7 +6,7 @@ from datetime import date
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
-from .. import onchain
+from .. import onchain, woogles
 from ..backup import export_tournament, import_data, name_from_filename
 from ..engine import PairingError, delete_round, generate_round, unique_slug
 from ..extensions import db
@@ -184,11 +184,13 @@ def update_settings(tid):
                           ("win_points", int), ("rr_offset", int)):
             if f.get(key, "").strip() != "":
                 settings[key] = cast(f[key])
+        if "woogles_pool" in f:
+            settings["woogles_pool"] = woogles.clean_pool(f.get("woogles_pool"))
         if "team_battle_present" in f:
             settings["team_battle"] = bool(f.get("team_battle"))
         t.settings = settings
     except ValueError as e:
-        known = any(w in str(e) for w in ("required", "long", "Date"))
+        known = any(w in str(e) for w in ("required", "long", "Date", "Woogles"))
         flash(str(e) if known else "Settings must be numbers.", "danger")
         return _back(t, "settings")
     db.session.commit()
@@ -278,13 +280,18 @@ def publish_onchain(tid):
 
 # ---------- participants ----------
 
-def _add_participant(t, name, club, rating, career=None):
-    """rating=None: a returning player starts from their carried-over rating, a new one from the sport default."""
+def _add_participant(t, name, club, rating, career=None, woogles_username=None):
+    """rating=None: a returning player starts from their carried-over rating, a new one from the sport default.
+
+    A Woogles username is stored on the player's career profile; leaving it out keeps the one they already have."""
     p = Participant(tournament=t, name=name, club=club, seed_rating=rating or t.rules.default_rating)
     db.session.add(p)
     player = link(p, t.sport)
     if rating is None and career is not None and player.id in career.rating:
         p.seed_rating = int(round(career.rating[player.id]))
+    if woogles_username and woogles_username != player.woogles_username:
+        player.woogles_username = woogles_username
+        player.woogles_ratings = player.woogles_fetched_at = None
     return p
 
 
@@ -299,7 +306,8 @@ def add_participant(tid):
     try:
         name = _clean_name(request.form.get("name"), upper=upper)
         club = " ".join((request.form.get("club") or "").split())[:120]
-        _add_participant(t, name, club.upper() if upper else club, _rating(request.form.get("rating"), None), _career(t))
+        _add_participant(t, name, club.upper() if upper else club, _rating(request.form.get("rating"), None), _career(t),
+                         woogles.clean_username(request.form.get("woogles")))
     except ValueError as e:
         flash(str(e), "danger")
         return _back(t, "participants")
@@ -310,7 +318,7 @@ def add_participant(tid):
 
 @bp.route("/t/<int:tid>/participants/bulk", methods=["POST"])
 def bulk_participants(tid):
-    """One per line: Name, Club, Rating (club and rating optional). Also accepts an uploaded CSV."""
+    """One per line: Name, Club, Rating, Woogles username (all but the name optional). Also accepts an uploaded CSV."""
     t = _tournament(tid)
     text = request.form.get("lines", "")
     upload = request.files.get("csv")
@@ -327,7 +335,8 @@ def bulk_participants(tid):
             name = _clean_name(cells[0], upper=upper)
             club = cells[1] if len(cells) > 1 else ""
             rating = _rating(cells[2] if len(cells) > 2 else "", None)
-            _add_participant(t, name, club.upper() if upper else club, rating, career)
+            handle = woogles.clean_username(cells[3] if len(cells) > 3 else "")
+            _add_participant(t, name, club.upper() if upper else club, rating, career, handle)
             added += 1
         except ValueError as e:
             errors.append(f"line {i}: {e}")
@@ -335,6 +344,23 @@ def bulk_participants(tid):
     flash(f"Added {added} {t.rules.participant_plural.lower()}.", "success" if added else "warning")
     if errors:
         flash("Skipped " + "; ".join(errors[:5]), "warning")
+    return _back(t, "participants")
+
+
+@bp.route("/t/<int:tid>/woogles", methods=["POST"])
+def fetch_woogles(tid):
+    t = _tournament(tid)
+    players = {p.player.id: p.player for p in t.participants if p.player is not None}.values()
+    if not any(pl.woogles_username for pl in players):
+        flash("Add Woogles usernames first (Edit next to each player, or a 4th column in Bulk add).", "warning")
+        return _back(t, "participants")
+    updated, errors = woogles.refresh(players)
+    db.session.commit()
+    if updated:
+        flash(f"Fetched Woogles ratings for {updated} {'player' if updated == 1 else 'players'}.", "success")
+    if errors:
+        more = f" (and {len(errors) - 5} more)" if len(errors) > 5 else ""
+        flash("Couldn't fetch: " + "; ".join(errors[:5]) + more, "warning")
     return _back(t, "participants")
 
 
@@ -353,11 +379,18 @@ def manage_participant(tid, pid):
             club = " ".join((request.form.get("club") or "").split())[:120]
             p.club = club.upper() if upper else club
             p.seed_rating = _rating(request.form.get("rating"), p.seed_rating)
+            handle = woogles.clean_username(request.form.get("woogles")) if "woogles" in request.form else False
+            shown = p.player.woogles_username if p.player else None  # what the form was filled in with
         except ValueError as e:
             flash(str(e), "danger")
             return _back(t, "participants")
         if p.player is None or p.name.casefold() != old_name.casefold():
             relink_on_rename(p, t.sport)
+        # Only a username the TD actually changed is saved. A rename that joined another profile keeps that
+        # profile's username unless the field was edited too.
+        if handle is not False and handle != shown and handle != p.player.woogles_username:
+            p.player.woogles_username = handle
+            p.player.woogles_ratings = p.player.woogles_fetched_at = None  # those were someone else's
         flash(f"Updated {p.name}.", "success")
     elif action == "toggle":
         p.active = not p.active

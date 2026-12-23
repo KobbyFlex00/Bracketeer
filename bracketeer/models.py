@@ -131,6 +131,9 @@ class Player(db.Model):
     name = db.Column(db.String(120), nullable=False)
     club = db.Column(db.String(120), default="")
     created_at = db.Column(db.DateTime(timezone=True), default=_now)
+    woogles_username = db.Column(db.String(40))
+    woogles_ratings = db.Column(db.JSON)  # {pool: {"r": rating, "rd": deviation}} as last fetched
+    woogles_fetched_at = db.Column(db.DateTime(timezone=True))
 
     participants = db.relationship("Participant", backref="player", order_by="Participant.id")
 
