@@ -40,6 +40,10 @@ def test_fetch_posts_the_username():
 
 @pytest.mark.parametrize("exc,msg", [
     (urllib.error.HTTPError(woogles.RATINGS_URL, 404, "nf", {}, None), "no Woogles user"),
+    # what Woogles really sends for an unknown username
+    (urllib.error.HTTPError(woogles.RATINGS_URL, 400, "bad", {},
+                            io.BytesIO(b'{"code":"invalid_argument","message":"user not found"}')), "no Woogles user"),
+    (urllib.error.HTTPError(woogles.RATINGS_URL, 500, "err", {}, io.BytesIO(b"oops")), "answered 500"),
     (urllib.error.URLError("down"), "didn't answer"),
 ])
 def test_fetch_errors_are_readable(exc, msg):

@@ -56,13 +56,21 @@ def fetch(username: str, opener=urllib.request.urlopen) -> dict:
         with opener(req, timeout=TIMEOUT) as resp:
             return parse(json.loads(resp.read().decode()))
     except urllib.error.HTTPError as e:
-        if e.code == 404:
+        if e.code == 404 or "not found" in _error_message(e):
             raise WooglesError(f"no Woogles user “{username}”") from e
         raise WooglesError(f"Woogles answered {e.code}") from e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise WooglesError("Woogles didn't answer") from e
     except (ValueError, KeyError, TypeError) as e:
         raise WooglesError("Woogles sent ratings in a form Bracketeer doesn't understand") from e
+
+
+def _error_message(e) -> str:
+    """Connect errors come back as {"code": ..., "message": "user not found"}."""
+    try:
+        return str(json.loads(e.read().decode()).get("message", "")).lower()
+    except (ValueError, AttributeError, OSError):
+        return ""
 
 
 def refresh(players, fetcher=None) -> tuple[int, list[str]]:
