@@ -152,3 +152,36 @@ def test_each_sport_gets_its_theme(client):
     for sport in ("scrabble", "chess", "football"):
         rule = re.search(rb'\[data-sport="' + sport.encode() + rb'"\] \{([^}]*)\}', css)
         assert rule and b"--accent:" in rule.group(1) and b"--banner-art:" in rule.group(1), sport
+
+
+def test_christmas_bash_format(admin):
+    # 3 random rounds, 3 rounds of Modified Swiss (each paired while the round before it is still being played),
+    # then 3 rounds of King of the Hill.
+    t = _create(admin, "scrabble", "swiss", list("ABCDEFGHI"))  # odd, so byes come into it too
+
+    def pair(system, rnd):
+        resp = admin.post(f"/admin/t/{t.id}/rounds", data={"system": system}, follow_redirects=True)
+        assert f"Round {rnd} paired".encode() in resp.data, resp.data
+
+    def finish(rnd):
+        for g in t.games_in_round(rnd):
+            if g.p2_id and not g.decided:
+                admin.post(f"/admin/t/{t.id}/games/{g.id}", data={"action": "result", "result": "P1", "spread": "40"})
+        assert t.round_complete(rnd)
+
+    for rnd in (1, 2, 3):
+        pair("random", rnd)
+        if rnd < 3:
+            finish(rnd)
+    for rnd in (4, 5, 6):  # round rnd-1 still has results to enter
+        page = admin.get(f"/admin/t/{t.id}?tab=rounds").data
+        assert f"Pair round {rnd} with Modified Swiss".encode() in page
+        pair("lagged_swiss", rnd)
+        finish(rnd - 1)
+    finish(6)
+    for rnd in (7, 8, 9):
+        pair("koh", rnd)
+        finish(rnd)
+    early = {frozenset((g.p1_id, g.p2_id)) for g in t.games if g.p2_id and g.round <= 6}
+    assert len(early) == len([g for g in t.games if g.p2_id and g.round <= 6])  # no rematch in rounds 1-6
+    _all_pages_ok(admin, t)

@@ -1,3 +1,4 @@
+import random
 from collections import Counter
 
 MAX_SEARCH_NODES = 200_000
@@ -58,6 +59,13 @@ def swiss_pairs(ranked_ids: list, played: Counter, had_bye: set) -> list[tuple]:
             pool.remove(opp)
             found.append((head, opp))
     return found + pairs
+
+
+def random_pairs(ids: list, played: Counter, had_bye: set, rng=None) -> list[tuple]:
+    """Random pairing with no repeats while that is possible; the bye goes to a random player who hasn't had one."""
+    order = list(ids)
+    (rng or random.SystemRandom()).shuffle(order)
+    return swiss_pairs(order, played, had_bye)
 
 
 def koh_pairs(ranked_ids: list) -> list[tuple]:

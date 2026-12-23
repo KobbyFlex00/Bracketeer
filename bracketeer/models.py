@@ -72,6 +72,10 @@ class Tournament(db.Model):
     def round_complete(self, round_num: int) -> bool:
         return all(g.result != PENDING for g in self.games_in_round(round_num))
 
+    def complete_through(self, round_num: int) -> bool:
+        """Every result of rounds 1..round_num is in."""
+        return all(self.round_complete(r) for r in range(1, round_num + 1))
+
     def setting(self, key, default=None):
         return (self.settings or {}).get(key, default)
 

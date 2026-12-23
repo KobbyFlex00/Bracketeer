@@ -7,7 +7,7 @@ from .models import BYE, PENDING, Game, Tournament
 from .pairing import knockout
 from .pairing.round_robin import RoundRobinComplete, round_robin_pairs
 from .pairing.sides import orient
-from .pairing.swiss import koh_pairs, swiss_pairs
+from .pairing.swiss import koh_pairs, random_pairs, swiss_pairs
 
 
 class PairingError(ValueError):
@@ -89,13 +89,17 @@ def generate_round(t: Tournament, system: str) -> int:
     rules = t.rules
     if system not in rules.pairing_systems:
         raise PairingError(f"{system!r} is not a pairing system for {rules.name}.")
-    if t.max_round and not t.round_complete(t.max_round):
-        raise PairingError(f"Enter all results for round {t.max_round} before pairing the next round.")
+    round_num = t.max_round + 1
+    # A lagged Swiss pairs round N on the standings after round N-2, so it can be paired while round N-1 is
+    # still being played. Everything else needs the previous round finished.
+    needed = round_num - 2 if system == "lagged_swiss" else t.max_round
+    if not t.complete_through(needed):
+        unfinished = next(r for r in range(1, needed + 1) if not t.round_complete(r))
+        raise PairingError(f"Enter all results for round {unfinished} before pairing round {round_num}.")
     active = [p for p in t.participants if p.active]
     if len(active) < 2:
         raise PairingError(f"Add at least two active {rules.participant_plural.lower()} first.")
 
-    round_num = t.max_round + 1
     active_ids = {p.id for p in active}
     ranked_ids = [r.p.id for r in rules.standings(t) if r.p.id in active_ids]
     rank = {pid: i for i, pid in enumerate(ranked_ids)}
@@ -106,6 +110,12 @@ def generate_round(t: Tournament, system: str) -> int:
         pairs = swiss_pairs(ranked_ids, played, had_bye)
     elif system == "koh":
         pairs = koh_pairs(ranked_ids)
+    elif system == "random":
+        pairs = random_pairs(sorted(active_ids), played, had_bye)
+    elif system == "lagged_swiss":
+        as_of = max(round_num - 2, 0)
+        lagged = [r.p.id for r in rules.standings(t, upto_round=as_of) if r.p.id in active_ids]
+        pairs = swiss_pairs(lagged, played, had_bye)  # played includes the round still in progress
     elif system in ("rr", "double_rr"):
         stable = sorted(active_ids)
         rr_round = round_num - int(t.setting("rr_offset", 0))

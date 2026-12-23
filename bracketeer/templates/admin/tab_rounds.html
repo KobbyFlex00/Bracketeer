@@ -2,6 +2,14 @@
 <div class="card" style="margin-bottom:1rem">
   {% if t.max_round and not t.round_complete(t.max_round) %}
     <p style="margin:0">Enter every result for <strong>round {{ t.max_round }}</strong> to unlock pairing round {{ t.max_round + 1 }}.</p>
+    {% if 'lagged_swiss' in rules.pairing_systems and t.complete_through(t.max_round - 1) %}
+    <form class="row" method="post" action="{{ url_for('admin.generate', tid=t.id) }}" style="margin-top:.5rem">
+      {% include "admin/_csrf.html" %}
+      <input type="hidden" name="system" value="lagged_swiss">
+      <span class="muted small">Or pair it now on the standings after round {{ t.max_round - 1 }}:</span>
+      <button class="btn" type="submit">Pair round {{ t.max_round + 1 }} with Modified Swiss</button>
+    </form>
+    {% endif %}
   {% else %}
   <form class="row" method="post" action="{{ url_for('admin.generate', tid=t.id) }}">
     {% include "admin/_csrf.html" %}
