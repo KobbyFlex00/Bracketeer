@@ -1,4 +1,6 @@
 {% set upper = t.sport == 'scrabble' %}
+{% set wg = t.sport == 'scrabble' %}
+{% set pool = t.setting('woogles_pool', 'CSW24.classic.regular') %}
 <div class="grid2" style="align-items:start">
   <form class="card" method="post" action="{{ url_for('admin.add_participant', tid=t.id) }}">
     {% include "admin/_csrf.html" %}
@@ -6,28 +8,41 @@
     <div class="field"><label for="pn">Name</label><input id="pn" name="name" required maxlength="120" autofocus></div>
     {% if rules.has_clubs %}<div class="field"><label for="pc">Club / school</label><input id="pc" name="club" maxlength="120"></div>{% endif %}
     <div class="field"><label for="pr">{{ 'Seed (higher = stronger)' if t.sport == 'football' else 'Rating' }}</label><input id="pr" name="rating" inputmode="numeric" placeholder="{{ rules.default_rating }}"></div>
+    {% if wg %}<div class="field"><label for="pw">Woogles username <span class="muted small">(optional)</span></label><input id="pw" name="woogles" maxlength="80" autocapitalize="off" spellcheck="false">
+      <div class="muted small">Saved on their profile, so you only enter it once.</div></div>{% endif %}
     <button class="btn primary" type="submit">Add</button>
   </form>
   <form class="card" method="post" action="{{ url_for('admin.bulk_participants', tid=t.id) }}" enctype="multipart/form-data">
     {% include "admin/_csrf.html" %}
     <h2>Bulk add</h2>
-    <p class="muted small">One per line: <code>Name, Club, Rating</code> (club and rating optional). Or upload a CSV with the same columns.</p>
+    <p class="muted small">One per line: <code>Name, Club, Rating{% if wg %}, Woogles username{% endif %}</code> (all but the name optional; leave a column empty to skip it, e.g. <code>Kofi Mensah, ATU, , kofim</code>). Or upload a CSV with the same columns.</p>
     <div class="field"><textarea name="lines" rows="5" placeholder="Kofi Mensah, ATU, 1250&#10;Ama Owusu, UG"></textarea></div>
     <div class="field"><input type="file" name="csv" accept=".csv,text/csv"></div>
     <button class="btn" type="submit">Add all</button>
   </form>
 </div>
 <div class="row between" style="margin:1.25rem 0 .5rem"><h2 style="margin:0">{{ rules.participant_plural }} ({{ t.participants|length }})</h2>
-  <input class="search" type="search" placeholder="Search…" data-filter="#plist" aria-label="Search"></div>
+  <div class="row">
+  {% if wg %}
+    <form class="inline" method="post" action="{{ url_for('admin.fetch_woogles', tid=t.id) }}">
+      {% include "admin/_csrf.html" %}
+      <button class="btn sm" type="submit" title="Ratings in {{ pool }} (change it in Settings)">Fetch Woogles ratings</button>
+    </form>
+  {% endif %}
+  <input class="search" type="search" placeholder="Search…" data-filter="#plist" aria-label="Search"></div></div>
+{% if wg %}<p class="muted small" style="margin-top:0">Woogles ratings are for <strong>{{ pool }}</strong> and use Woogles' own scale, so they don't compare with club ratings.</p>{% endif %}
 <div class="card pad0 tablewrap">
 <table id="plist">
-  <thead><tr><th>Name</th>{% if rules.has_clubs %}<th>Club</th>{% endif %}<th class="num">{{ 'Seed' if t.sport == 'football' else 'Rating' }}</th><th></th></tr></thead>
+  <thead><tr><th>Name</th>{% if rules.has_clubs %}<th>Club</th>{% endif %}<th class="num">{{ 'Seed' if t.sport == 'football' else 'Rating' }}</th>{% if wg %}<th class="num">Woogles</th>{% endif %}<th></th></tr></thead>
   <tbody>
   {% for p in t.participants %}
     <tr data-row class="{{ 'withdrawn' if not p.active }}">
       <td class="name">{{ p.name }}{% if not p.active %} <span class="badge">withdrawn</span>{% endif %}</td>
       {% if rules.has_clubs %}<td class="muted">{{ p.club }}</td>{% endif %}
       <td class="num">{{ p.seed_rating }}</td>
+      {% if wg %}{% set wr = (p.player.woogles_ratings or {}).get(pool) if p.player else none %}
+      <td class="num">{% if wr %}{{ wr.r }}{% elif p.player and p.player.woogles_username %}<span class="muted small" title="{{ 'Not rated in ' ~ pool if p.player.woogles_ratings is not none else 'Not fetched yet' }}">–</span>{% endif %}
+        {% if p.player and p.player.woogles_username %}<div class="muted small">{{ p.player.woogles_username }}</div>{% endif %}</td>{% endif %}
       <td class="right">
         <details class="inline"><summary class="small">Edit</summary>
           <form method="post" action="{{ url_for('admin.manage_participant', tid=t.id, pid=p.id) }}" class="row" style="margin-top:.5rem">
@@ -35,6 +50,7 @@
             <input name="name" value="{{ p.name }}" required style="width:12rem">
             {% if rules.has_clubs %}<input name="club" value="{{ p.club }}" placeholder="Club" style="width:8rem">{% endif %}
             <input name="rating" value="{{ p.seed_rating }}" inputmode="numeric" style="width:5.5rem">
+            {% if wg %}<input name="woogles" value="{{ p.player.woogles_username or '' if p.player else '' }}" placeholder="Woogles username" autocapitalize="off" spellcheck="false" style="width:9rem">{% endif %}
             <button class="btn sm primary" type="submit">Save</button>
           </form>
         </details>
@@ -50,7 +66,7 @@
         {% endif %}
       </td>
     </tr>
-  {% else %}<tr><td colspan="4" class="muted">Nobody yet.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="5" class="muted">Nobody yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>
