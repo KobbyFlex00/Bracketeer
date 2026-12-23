@@ -1,3 +1,4 @@
+import random
 from collections import Counter
 
 MAX_SEARCH_NODES = 200_000
@@ -19,13 +20,25 @@ def swiss_pairs(ranked_ids: list, played: Counter, had_bye: set) -> list[tuple]:
     to a greedy pairing that picks the least-played opponent.
     """
     ids = list(ranked_ids)
-    pairs = []
     if len(ids) % 2:
-        bye = pick_bye(ids, had_bye)
-        ids.remove(bye)
-        pairs.append((bye, None))
+        # Bye candidates in order of preference: lowest-ranked without a bye first, then everyone else from the
+        # bottom. Take the first one that leaves the rest pairable without a rematch.
+        candidates = [p for p in reversed(ids) if p not in had_bye] + [p for p in reversed(ids) if p in had_bye]
+        for bye in candidates:
+            rest = [p for p in ids if p != bye]
+            found = _repeat_free(rest, played)
+            if found is not None:
+                return found + [(bye, None)]
+        bye = candidates[0]
+        return _least_repeats([p for p in ids if p != bye], played) + [(bye, None)]
     if not ids:
-        return pairs
+        return []
+    found = _repeat_free(ids, played)
+    return found if found is not None else _least_repeats(ids, played)
+
+
+def _repeat_free(ids: list, played: Counter):
+    """Top-down pairing with each player's nearest-ranked unplayed opponent, backtracking; None if none found."""
 
     def met(a, b):
         return played.get(frozenset((a, b)), 0)
@@ -48,16 +61,25 @@ def swiss_pairs(ranked_ids: list, played: Counter, had_bye: set) -> list[tuple]:
                 return [(head, opp)] + tail
         return None
 
-    found = solve(ids)
-    if found is None:
-        found = []
-        pool = list(ids)
-        while pool:
-            head = pool.pop(0)
-            opp = min(pool, key=lambda o: (met(head, o), pool.index(o)))
-            pool.remove(opp)
-            found.append((head, opp))
-    return found + pairs
+    return solve(ids)
+
+
+def _least_repeats(ids: list, played: Counter) -> list[tuple]:
+    """Greedy fallback when no repeat-free pairing exists: each player takes the least-played nearest opponent."""
+    found, pool = [], list(ids)
+    while pool:
+        head = pool.pop(0)
+        opp = min(pool, key=lambda o: (played.get(frozenset((head, o)), 0), pool.index(o)))
+        pool.remove(opp)
+        found.append((head, opp))
+    return found
+
+
+def random_pairs(ids: list, played: Counter, had_bye: set, rng=None) -> list[tuple]:
+    """Random pairing with no repeats while that is possible; the bye goes to a random player who hasn't had one."""
+    order = list(ids)
+    (rng or random.SystemRandom()).shuffle(order)
+    return swiss_pairs(order, played, had_bye)
 
 
 def koh_pairs(ranked_ids: list) -> list[tuple]:

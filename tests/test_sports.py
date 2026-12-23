@@ -1,3 +1,5 @@
+from collections import Counter
+
 import pytest
 
 from bracketeer.engine import PairingError, champion, generate_round, knockout_rounds
@@ -191,3 +193,99 @@ def test_pairing_rereads_settings_saved_by_another_request(db, make_tournament):
     generate_round(t, "swiss")
     bye = db.session.scalar(db.select(Game).where(Game.tournament_id == t.id, Game.p2_id.is_(None)))
     assert bye.spread == 75
+
+
+def _game(t, rnd, board, p1, p2, result=PENDING, spread=0):
+    return Game(tournament=t, round=rnd, stage="main", board=board, p1_id=p1.id, p2_id=p2.id, result=result,
+                spread=spread)
+
+
+def test_random_rounds_never_repeat_an_opponent(db, make_tournament):
+    t = make_tournament("scrabble", names=tuple("ABCDEFGH"))
+    for _ in range(3):
+        r = generate_round(t, "random")
+        for g in t.games_in_round(r):
+            g.result, g.spread = P1, 50
+        db.session.commit()
+    pairs = [frozenset((g.p1_id, g.p2_id)) for g in t.games]
+    assert len(pairs) == 12 and len(set(pairs)) == 12
+
+
+def test_random_pairs_are_shuffled():
+    import random
+
+    from bracketeer.pairing.swiss import random_pairs
+    seen = {tuple(sorted(tuple(sorted(p)) for p in random_pairs(list(range(8)), Counter(), set(), random.Random(s))))
+            for s in range(20)}
+    assert len(seen) > 1  # not the same pairing every time
+
+
+def test_modified_swiss_pairs_round_4_on_the_standings_after_round_2(db, make_tournament):
+    # The announcement's example: A and B are both on 2 wins after game 2, so they meet in game 4, even though
+    # game 3 is still being played.
+    t = make_tournament("scrabble", names=tuple("ABCDEFGH"))
+    A, B, C, D, E, F, G, H = t.participants
+    db.session.add_all([
+        _game(t, 1, 1, A, C, P1, 100), _game(t, 1, 2, B, D, P1, 90), _game(t, 1, 3, E, G, P1, 10),
+        _game(t, 1, 4, F, H, P1, 10),
+        _game(t, 2, 1, A, E, P1, 100), _game(t, 2, 2, B, F, P1, 90), _game(t, 2, 3, C, G, P1, 10),
+        _game(t, 2, 4, D, H, P1, 10),
+        _game(t, 3, 1, A, D), _game(t, 3, 2, B, C), _game(t, 3, 3, E, H), _game(t, 3, 4, F, G),  # in progress
+    ])
+    db.session.commit()
+    with pytest.raises(PairingError, match="round 3"):
+        generate_round(t, "swiss")  # an ordinary Swiss still waits for round 3
+    assert generate_round(t, "lagged_swiss") == 4
+    pairs = {frozenset((g.p1_id, g.p2_id)) for g in t.games_in_round(4)}
+    assert frozenset((A.id, B.id)) in pairs
+    assert not pairs & {frozenset((g.p1_id, g.p2_id)) for g in t.games if g.round < 4}  # no repeats
+
+
+def test_modified_swiss_waits_for_the_round_it_is_paired_on(db, make_tournament):
+    t = make_tournament("scrabble", names=tuple("ABCD"))
+    A, B, C, D = t.participants
+    db.session.add_all([_game(t, 1, 1, A, B, P1, 50), _game(t, 1, 2, C, D),  # round 1 unfinished
+                        _game(t, 2, 1, A, C), _game(t, 2, 2, B, D)])
+    db.session.commit()
+    with pytest.raises(PairingError, match="round 1 before pairing round 3"):
+        generate_round(t, "lagged_swiss")
+
+
+def test_standings_can_be_read_as_of_an_earlier_round(db, make_tournament):
+    t = make_tournament("scrabble", names=tuple("AB"))
+    A, B = t.participants
+    db.session.add_all([_game(t, 1, 1, A, B, P1, 50), _game(t, 2, 1, B, A, P1, 200)])
+    db.session.commit()
+    assert t.rules.standings(t, upto_round=1)[0].p.id == A.id
+    assert t.rules.standings(t)[0].p.id == B.id
+
+
+def test_modified_swiss_ignores_the_latest_round_even_when_it_is_finished(db, make_tournament):
+    # After round 2 the order is A, B, C, D. Round 3 upsets reverse it to C, A, D, B. Round 4 must follow the
+    # round-2 order (A v B, C v D), not the current one (C v A, D v B).
+    t = make_tournament("scrabble", names=tuple("ABCD"))
+    A, B, C, D = t.participants
+    db.session.add_all([
+        _game(t, 1, 1, A, B, P1, 50), _game(t, 1, 2, C, D, P1, 50),
+        _game(t, 2, 1, A, C, P1, 50), _game(t, 2, 2, B, D, P1, 60),
+        _game(t, 3, 1, D, A, P1, 300), _game(t, 3, 2, C, B, P1, 300),
+    ])
+    db.session.commit()
+    assert [r.p.name for r in t.rules.standings(t, upto_round=2)] == list("ABCD")
+    assert [r.p.name for r in t.rules.standings(t)] == list("CADB")
+    generate_round(t, "lagged_swiss")
+    assert {frozenset((g.p1_id, g.p2_id)) for g in t.games_in_round(4)} == {frozenset((A.id, B.id)),
+                                                                           frozenset((C.id, D.id))}
+
+
+def test_a_repeated_pairing_request_is_refused(db, make_tournament):
+    # A double click after round 1 is finished: the second request still means round 2 and must not pair round 3.
+    t = make_tournament("scrabble", names=tuple("ABCDEF"))
+    generate_round(t, "random", expected_round=1)
+    for g in t.games_in_round(1):
+        g.result, g.spread = P1, 40
+    db.session.commit()
+    assert generate_round(t, "lagged_swiss", expected_round=2) == 2
+    with pytest.raises(PairingError, match="Round 2 has already been paired"):
+        generate_round(t, "lagged_swiss", expected_round=2)
+    assert t.max_round == 2

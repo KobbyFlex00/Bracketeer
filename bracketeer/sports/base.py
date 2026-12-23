@@ -68,10 +68,13 @@ class Sport:
         return {P1: P2, P2: P1}.get(result, result)
 
     # ----- standings -----
-    def entries(self, tournament, stages=None) -> dict:
+    def entries(self, tournament, stages=None, upto_round=None) -> dict:
+        """Each participant's decided games; upto_round limits them to rounds 1..upto_round."""
         by_pid = {p.id: [] for p in tournament.participants}
         for g in tournament.games:
             if g.result == PENDING or (stages and g.stage not in stages):
+                continue
+            if upto_round is not None and g.round > upto_round:
                 continue
             if g.p2_id is None:
                 if g.result == BYE and g.p1_id in by_pid:
@@ -91,7 +94,7 @@ class Sport:
                 by_pid[pid].append(Entry(g, opp, outcome, side, gf or 0, ga or 0, margin))
         return by_pid
 
-    def standings(self, tournament, career=None) -> list[Row]:
+    def standings(self, tournament, career=None, upto_round=None) -> list[Row]:
         raise NotImplementedError
 
     def ranked(self, rows: list[Row], key) -> list[Row]:

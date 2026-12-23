@@ -44,8 +44,8 @@ class Chess(Sport):
             text = "–".join(reversed(text.split("–")))
         return text
 
-    def standings(self, t, career=None):
-        entries = self.entries(t)
+    def standings(self, t, career=None, upto_round=None):
+        entries = self.entries(t, upto_round=upto_round)
         bye_points = float(t.setting("bye_points", 1))
         career = career or career_ratings(t.sport)  # ratings carried over from earlier tournaments
         rows = {}

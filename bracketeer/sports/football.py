@@ -63,8 +63,8 @@ class Football(Sport):
             a, b = b, a
         return f"{a}–{b}{pens}"
 
-    def standings(self, t, career=None):
-        entries = self.entries(t, stages=("league",))
+    def standings(self, t, career=None, upto_round=None):
+        entries = self.entries(t, upto_round=upto_round, stages=("league",))
         rows = []
         for p in t.participants:
             es = [e for e in entries[p.id] if e.outcome != "B"]

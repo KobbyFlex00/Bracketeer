@@ -16,6 +16,8 @@ class Scrabble(Sport):
         "rr": "Round Robin",
         "double_rr": "Double Round Robin",
         "koh": "King of the Hill (1v2, 3v4…)",
+        "random": "Random (no repeats)",
+        "lagged_swiss": "Modified Swiss (standings from 2 rounds back)",
     }
     columns = [
         ("wins", "W", "num"),
@@ -62,8 +64,8 @@ class Scrabble(Sport):
         spread = -(game.spread or 0) if flip else (game.spread or 0)
         return f"{spread:+d}"
 
-    def standings(self, t, career=None):
-        entries = self.entries(t)
+    def standings(self, t, career=None, upto_round=None):
+        entries = self.entries(t, upto_round=upto_round)
         career = career or career_ratings(t.sport)  # ratings carried over from earlier tournaments
         rows = {}
         for p in t.participants:

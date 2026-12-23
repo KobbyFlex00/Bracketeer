@@ -11,7 +11,7 @@ Players and fans follow the live public pages, which refresh themselves during a
 
 | | Scrabble | Chess | Football |
 |---|---|---|---|
-| Formats | Swiss, Round Robin, Double RR, King of the Hill | Swiss, Round Robin, Double RR | League, home & away league, knockout cup, league → knockout play-offs |
+| Formats | Swiss, Modified (lagged) Swiss, Random, Round Robin, Double RR, King of the Hill | Swiss, Round Robin, Double RR | League, home & away league, knockout cup, league → knockout play-offs |
 | Ranking | Wins → Spread → SOS → Rating | Points → Buchholz → Sonneborn-Berger → Wins → Rating | Points (3/1/0) → Goal difference → Goals scored |
 | Extras | Scores *or* winner + spread, bye spread, two-club team battle, club standings | 1–0 / ½–½ / 0–1 entry, colour balancing, bye points setting | Penalty shoot-out winners, seeded bracket with byes |
 | Ratings | Elo carried across tournaments (K configurable) | Elo carried across tournaments (K configurable) | — (ranked by points across tournaments) |
@@ -47,6 +47,9 @@ For every sport:
   - Fix a game: swap sides, change the pairing, clear or delete it. You can also add a forgotten game or undo a whole round.
 - **Exports**: standings and results as CSV, full JSON backups with restore, and printable pairings and scorecards.
 - **Swiss pairing never repeats a match-up when it can avoid it.** It backtracks instead of falling back to a rematch.
+- **Mix pairing systems round by round** (Scrabble). For example: 3 random rounds, then 3 rounds of Modified Swiss, then
+  King of the Hill. Modified Swiss pairs round N on the standings after round N-2, so it can be paired while round N-1 is
+  still being played.
 - **No more "ghost points".** Every stat is computed from the games themselves, so nothing is stored twice.
 
 ## Free hosting (Vercel + Neon)
